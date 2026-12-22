@@ -47,12 +47,13 @@ def account():
     if not file.exists():
         return {}
     data = json.loads(file.read_text(encoding="utf8"))
-    return {k: data[k] for k in ("title", "id")}
+    return dict(title=data["title"], id=data["id"],
+                editing=youtube.EDIT in data["token"].get("scopes", []))
 
 
 @app.before_request
 def protect():
-    if request.host != "127.0.0.1:8787":
+    if request.host != app.config.get("STUDIO_HOST","127.0.0.1:8787"):
         abort(403)
     if request.method == "POST" and request.headers.get("X-Studio") != key:
         abort(403)
@@ -90,10 +91,10 @@ def state():
                 configured=(home / "client_secret.json").is_file())
 
 
-def login():
+def login(editing):
     global auth
     try:
-        youtube.connect(home)
+        youtube.connect(home, editing)
         auth = ""
     except Exception as exc:
         auth = f"Sign-in failed ({type(exc).__name__}). Check the Desktop client, test user and consent."
@@ -105,11 +106,13 @@ def manage(action):
     with lock:
         if auth == "Waiting for Google" or db("SELECT 1 FROM project WHERE busy=1 AND owner!=''"):
             raise ValueError("Wait for the active YouTube operation.")
-        if action == "connect":
+        if action in ("connect","upgrade"):
+            if action == "upgrade" and not account():
+                raise ValueError("Connect your channel first.")
             if not (home / "client_secret.json").is_file():
                 raise ValueError("Add the desktop client file first.")
             auth = "Waiting for Google"
-            threading.Thread(target=login, daemon=True).start()
+            threading.Thread(target=login, args=(action=="upgrade",), daemon=True).start()
         elif action == "disconnect":
             (home / "account.json").unlink(missing_ok=True)
             auth = ""
@@ -181,23 +184,24 @@ def media(uid, kind):
     return send_file(path, conditional=True)
 
 
-def work(uid, action):
+def work(uid, action, mode="private"):
     def progress(stage):
         db("UPDATE project SET stage=? WHERE id=?", (stage, uid))
     video = ""
     try:
-        if action == "render":
+        if action in ("render","pipeline"):
             render(home / uid, progress)
             stage = "Ready"
-        else:
+        if action in ("upload","pipeline"):
             row = project(uid)
+            row["visibility"] = mode if action == "upload" else "private"
             progress("Uploading")
             video, scheduled = youtube.upload(home, home / uid / "video.mp4", row, progress)
             stage = "Scheduled" if scheduled else "Uploaded · check visibility in Studio"
     except Exception as exc:
         stage = str(exc) if action == "render" and isinstance(exc, ValueError) else (
             f"{action} failed ({type(exc).__name__}). " +
-            ("Check YouTube Studio before retrying." if action == "upload" else "Check render.log."))
+            ("Check YouTube Studio before retrying." if action != "render" else "Check render.log."))
     db("UPDATE project SET busy=0, stage=?, video=? WHERE id=?", (stage, video, uid))
 
 
@@ -205,16 +209,19 @@ def work(uid, action):
 def update(uid, action):
     with lock:
         row = project(uid)
-        if row["busy"] or row["video"]:
+        if row["busy"] or bool(row["video"]) != (action == "edit"):
             raise ValueError("This project is locked.")
+        mode = request.form.get("visibility", "private")
+        if mode not in ("private","public","schedule","keep"):
+            raise ValueError("Unknown visibility.")
         if action == "render":
             if row["style"] == "mp4":
                 abort(400)
             db("UPDATE project SET busy=1,stage='Queued',owner='' WHERE id=?", (uid,))
-        elif action in ("save", "upload"):
+        elif action in ("save", "upload", "pipeline", "edit"):
             data = request.form
             name = title()
-            if row["style"] == "orbit" and "script" in data:
+            if action != "edit" and row["style"] == "orbit" and "script" in data:
                 file = home / uid / "script.json"
                 script = json.loads(file.read_text(encoding="utf8"))
                 lines = narration()
@@ -230,23 +237,42 @@ def update(uid, action):
             if len(desc.encode()) > 5000 or any(c in desc for c in "<>"):
                 raise ValueError("Description must fit 5000 bytes and contain no angle brackets.")
             when = data.get("publish", "")
+            if bool(when) != (mode == "schedule"):
+                raise ValueError("Choose a schedule and release time together.")
+            if action == "pipeline" and (mode != "private" or row["style"] == "mp4"):
+                raise ValueError("Automatic rendering supports private projects only.")
             owner = row["owner"] if row["stage"].startswith(("upload failed", "Interrupted")) else ""
             if action == "save" and owner:
                 owner = ""
                 row["stage"] = "Ready"
-            upload = action == "upload"
+            upload = action in ("upload","pipeline","edit")
             if upload:
-                if row["stage"] != "Ready" and not row["owner"]:
+                if action == "upload" and (mode == "keep" or (row["stage"] != "Ready" and not row["owner"])):
                     raise ValueError("Complete a successful render first.")
                 owner = account().get("id")
                 if not owner or owner != data.get("owner") or auth == "Waiting for Google":
                     raise ValueError("Connect and confirm your channel.")
-                if data.get("approved") != "yes" or not (home / uid / "video.mp4").is_file():
+                if data.get("approved") != "yes" or (action == "upload" and not (home / uid / "video.mp4").is_file()):
                     raise ValueError("Review and approve the finished MP4 first.")
                 if when:
                     date = datetime.fromisoformat(when)
                     if not date.tzinfo or date < datetime.now(timezone.utc) + timedelta(minutes=10):
                         raise ValueError("Schedule at least ten minutes ahead.")
+                if action == "edit":
+                    if owner != row["owner"] or not account().get("editing"):
+                        raise ValueError("Enable editing for the original channel.")
+                    try:
+                        result = youtube.edit(home,row,name,desc,mode,when)
+                    except ValueError:
+                        raise
+                    except Exception:
+                        raise ValueError("Could not verify the update. Check YouTube Studio before retrying.")
+                    status = result["status"]
+                    stage = "Scheduled" if status.get("publishAt") else status["privacyStatus"].title()
+                    db("UPDATE project SET title=?,description=?,stage=?,publish=? WHERE id=?",
+                       (result["snippet"]["title"],result["snippet"].get("description",""),
+                        stage,status.get("publishAt",""),uid))
+                    return dict(visibility=stage)
             db("""UPDATE project SET title=?,description=?,kids=?,synthetic=?,publish=?,
                owner=?,busy=?,stage=? WHERE id=?""",
                (name, desc, "kids" in data, "synthetic" in data, when, owner, upload,
@@ -255,7 +281,7 @@ def update(uid, action):
                 return {}
         else:
             abort(404)
-        worker.submit(work, uid, action)
+        worker.submit(work, uid, action, mode)
     return {}
 
 

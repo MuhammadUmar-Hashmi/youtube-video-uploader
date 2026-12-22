@@ -48,20 +48,27 @@ function draw() {
   $('#render').hidden = r.style === 'mp4';
   $('#brief').hidden = r.style === 'mp4' || r.style === 'orbit';
   $('#path').textContent = '.studio/' + selected;
-  $('fieldset').disabled = $('#render').disabled = !!(r.busy || r.video);
+  $('fieldset').disabled = !!r.busy;
+  $('#render').disabled = !!(r.busy || r.video);
+  $('#mode option[value=keep]').disabled = !r.video;
+  $('#edit').hidden = !r.video;
+  $('#edit').textContent = a.editing ? 'Update on YouTube' : 'Enable editing';
+  $('#pipeline').hidden = !!r.video || r.style === 'mp4';
+  $('#upload').hidden = $('button[value=save]').hidden = !!r.video;
+  fields.kids.disabled = fields.synthetic.disabled = !!r.video;
   $('#upload').disabled = !r.ready;
   $('#sheet').hidden = !r.sheet;
   $('#sheet').href = '/media/'+selected+'/sheet';
   $('#youtube').hidden = !r.video;
   $('#youtube').href = 'https://studio.youtube.com/video/'+encodeURIComponent(r.video)+'/edit';
-  if (!previous) {
-    $('#narration').hidden = fields.script.disabled = r.style !== 'orbit';
+  if (!previous || previous.video !== r.video) {
+    $('#narration').hidden = fields.script.disabled = !!r.video || r.style !== 'orbit';
     fields.script.value = r.script || '';
     fields.title.value = r.title;
     fields.description.value = r.description;
     fields.kids.checked = !!r.kids;
     fields.synthetic.checked = !!r.synthetic;
-    $('#mode').selectedIndex = r.publish ? 1 : 0;
+    $('#mode').value = r.video ? 'keep' : r.publish ? 'schedule' : 'private';
     fields.date.value = r.publish ? new Date(Date.parse(r.publish)-new Date(r.publish).getTimezoneOffset()*60000).toISOString().slice(0,16) : '';
     $('#mode').onchange();
   }
@@ -81,7 +88,8 @@ async function refresh() {
   draw();
 }
 $('#mode').onchange = () => {
-  fields.date.required = !!$('#mode').selectedIndex;
+  fields.date.required = $('#mode').value === 'schedule';
+  $('#pipeline').disabled = $('#mode').value !== 'private';
   $('#date').hidden = !fields.date.required;
 };
 $('#start').onclick = $('#new').onclick = () => $('#create').showModal();
@@ -114,9 +122,15 @@ $('#copy').onclick = async () => {
   note('Prompt copied. Paste it into Codex.');
 };
 $('#account').onclick = () => {
+  $('#upgradeBox').hidden = !state.account.id || state.account.editing;
   $('#message').textContent = state.account.title || state.auth || (state.configured ? 'Desktop client found' : 'Desktop client needed');
   $('#loginBtn').textContent = state.account.id ? 'Disconnect' : 'Sign in';
   $('#login').showModal();
+};
+$('#upgrade').onclick = async () => {
+  await post('/account/upgrade');
+  $('#login').close();
+  await refresh();
 };
 $('#loginBtn').onclick = async () => {
   await post('/account/'+(state.account.id ? 'disconnect':'connect'));
@@ -139,15 +153,18 @@ $('#details').onsubmit = async e => {
   e.preventDefault();
   const action = e.submitter.value;
   const data = metadata();
-  if (action === 'upload') {
-    if (!state.account.id) return $('#account').click();
-    const visibility = data.get('publish') ? 'Public on '+new Date(data.get('publish')).toLocaleString() : 'Private';
-    if (!confirm('I reviewed this video and its audience settings. Upload to '+state.account.title+'?\n'+fields.title.value+'\nEducation · '+visibility)) return;
+  if (action !== 'save') {
+    if (!state.account.id || (action === 'edit' && !state.account.editing)) return $('#account').click();
+    const visibility = data.get('publish') ? 'Public on '+new Date(data.get('publish')).toLocaleString() : $('#mode').selectedOptions[0].text;
+    const task = action === 'pipeline' ? 'Render current files and upload automatically without preview. Unedited templates include sample scenes.' :
+      action === 'edit' ? 'Update the existing video '+previous.video+'?' : 'Upload this reviewed video?';
+    if (!confirm(task+'\n'+state.account.title+' · '+visibility+'\n'+fields.title.value+'\n'+fields.description.value)) return;
     data.set('approved','yes');
     data.set('owner',state.account.id);
   }
-  await post('/project/'+selected+'/'+action, data);
-  note(action === 'save' ? 'Details saved' : 'Upload queued');
+  const result = await post('/project/'+selected+'/'+action, data);
+  if(action === 'edit') previous=null;
+  note(action === 'edit' ? 'YouTube visibility · '+result.visibility : action === 'save' ? 'Details saved' : 'Upload queued');
   await refresh();
 };
 refresh();

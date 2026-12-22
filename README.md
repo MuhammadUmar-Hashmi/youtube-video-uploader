@@ -23,7 +23,15 @@ Double-click **Setup.cmd** once. This downloads uv, Python 3.11 if needed, packa
 4. Click Connect YouTube, sign in through Google and check the selected channel. A local callback handles authorization. If the token expires, disconnect and sign in again.
 5. Choose a reviewed video, set audience and realistic synthetic-media disclosure, and select Private or Schedule public release. Review the confirmation before uploading. Studio uses the Education category. Scheduling sends a private upload with a future UTC publishAt timestamp. Choose a local time at least ten minutes ahead with enough time for upload and processing. Verify the result in YouTube Studio. Actual publication depends on Google permissions and processing.
 
-No automatic public posting, account creation or background content research. You control each upload. The channel name and status are shown in the dashboard. Do not share .studio (contains an unencrypted local OAuth refresh token, project files and database). Disconnect deletes the local token. To revoke the grant use [Google account connections](https://myaccount.google.com/connections). Keep the app on loopback only.
+## Publishing controls
+
+For a finished video choose Private, Public now or Schedule public release and confirm the destination. Always verify the result in YouTube Studio. YouTube may restrict publishing or reject a release date.
+
+For an authored project, leave visibility on Private and choose **Render & upload privately**. This runs the local production and verification steps before sending the finished file to your connected channel. It bypasses manual preview. Check that you customized any example scenes first. Keep Studio and the computer running. It does not generate new scripts on a timer.
+
+To edit an existing upload, click your channel name → Enable editing and authorize the same channel. The optional youtube.force-ssl permission grants broader access including deletion, although this app only edits titles, descriptions and visibility. Choose Keep current visibility for text changes alone. Check the confirmation before applying changes. The displayed status reflects the last app operation and may be stale after external changes.
+
+Do not share .studio (contains an unencrypted local OAuth refresh token, project files and database). Disconnect deletes the local token. To revoke the grant use [Google account connections](https://myaccount.google.com/connections). Keep the app on loopback only.
 
 ## Verification
 

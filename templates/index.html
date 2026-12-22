@@ -18,9 +18,9 @@
 <label>Description<textarea name="description" rows="4"></textarea></label>
 <label class="check"><input type="checkbox" name="kids"> Made for kids</label>
 <label class="check"><input type="checkbox" name="synthetic"> Realistic altered or synthetic content</label>
-<label>Visibility<select id="mode"><option>Private</option><option>Schedule public release</option></select></label>
+<label>Visibility<select id="mode" name="visibility"><option value="keep">Keep current visibility</option><option value="private">Private</option><option value="schedule">Schedule public release</option><option value="public">Public now</option></select></label>
 <label id="date" hidden>Release in local time<input type="datetime-local" name="date"></label>
-<div class="actions"><button value="save">Save</button><button class="primary" value="upload" id="upload">Review upload</button></div></fieldset></form>
+<div class="actions"><button value="save">Save</button><button class="primary" value="upload" id="upload">Review upload</button><button value="pipeline" id="pipeline">Render &amp; upload privately</button><button value="edit" id="edit" class="primary">Update on YouTube</button></div></fieldset></form>
 <a id="youtube" target="_blank">Open in YouTube Studio ↗</a></div></div></section></main>
 <dialog id="create"><form id="project"><h2>New project</h2><label>Working title<input name="title" required maxlength="100" placeholder="What if AI ran Earth for a day?"></label>
 <label>Starting point<select name="style" id="style">{% if 'inside-out' in styles %}<option value="orbit">Orbit · animate my script</option>{% endif %}{% for s in styles %}<option value="{{s}}">{{s|replace('-', ' ')|title}} · template</option>{% endfor %}<option value="mp4">Import MP4</option></select></label>
@@ -29,5 +29,6 @@
 <dialog id="login"><h2>YouTube connection</h2><p id="message"></p>
 <p>Use a Google Cloud desktop OAuth client with YouTube Data API v3 enabled. Save the downloaded file inside this project as <code>.studio/client_secret.json</code>.</p>
 <p>Google opens in your browser. Credentials stay on this computer. Disconnect removes the local token.</p>
+<div id="upgradeBox"><p>Optional editing access lets Studio change existing videos. Google grants broader YouTube management rights, including deletion. This app only uses them to edit details and visibility.</p><button id="upgrade">Enable editing</button></div>
 <div class="actions"><button class="close">Close</button><button id="loginBtn" class="primary">Sign in</button></div></dialog>
 <div id="toast" hidden role="status"></div></body></html>

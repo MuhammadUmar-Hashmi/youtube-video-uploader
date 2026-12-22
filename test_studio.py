@@ -60,17 +60,50 @@ class Studio(unittest.TestCase):
         insert.return_value.next_chunk.return_value = (None, {"id":"id"})
         api.channels.return_value.list.return_value.execute.return_value = {"items":[{"id":"demo"}]}
         with patch.object(youtube, "service", return_value=api), patch.object(youtube, "Credentials"), patch.object(youtube, "MediaFileUpload"):
-            for when in ["", "2030-01-01T00:00:00Z"]:
+            for mode,when in [("private",""), ("schedule","2030-01-01T00:00:00Z"),("public","")]:
                 youtube.upload(s.home, "clip", dict(title="One", owner="demo", description="",
-                    publish=when, kids=False, synthetic=True), print)
+                    publish=when, visibility=mode, kids=False, synthetic=True), print)
                 status = insert.call_args.kwargs["body"]["status"]
-                self.assertEqual(status["privacyStatus"], "private")
+                self.assertEqual(status["privacyStatus"], "private" if when else mode)
                 self.assertEqual(status.get("publishAt",""), when)
 
     def test_restart(self):
         s.db("INSERT INTO project(id,busy) VALUES('job',1)")
         s.init()
         self.assertFalse(s.project("job")["busy"])
+
+    def test_private_pipeline(self):
+        (s.home/"account.json").write_text('{"id":"demo","title":"channel","token":{}}')
+        s.db("INSERT INTO project(id,style) VALUES('sample','deep-dive')")
+        data = dict(title="Episode", approved="yes",owner="demo")
+        path = "/project/sample/pipeline"
+        self.call(path, dict(data,visibility="public"),400)
+        with patch.object(s.worker,"submit") as queue:
+            self.call(path,data)
+            self.call(path,data,400)
+        with patch.object(s,"render") as render, patch.object(youtube,"upload",return_value=("new",None)) as upload:
+            s.work(*queue.call_args.args[1:])
+            render.assert_called_once()
+            self.assertEqual(upload.call_args.args[2]["visibility"],"private")
+        self.assertEqual(s.project("sample")["video"],"new")
+
+    def test_edit_existing(self):
+        import json
+        (s.home/"account.json").write_text(json.dumps(dict(id="demo",title="test",token=dict(scopes=[youtube.EDIT]))))
+        s.db("INSERT INTO project(id,title,style,owner,video) VALUES('sample','Old','mp4','demo','abc')")
+        api = MagicMock()
+        video = dict(snippet=dict(channelId="demo",title="Old",categoryId="27",tags=["keep"]),status=dict(privacyStatus="private",embeddable=True))
+        api.videos.return_value.list.return_value.execute.return_value = {"items":[video]}
+        data = dict(title="New",description="Revised",approved="yes",owner="demo",visibility="public")
+        with patch.object(youtube,"service",return_value=api),patch.object(youtube,"Credentials"):
+            self.call("/project/sample/edit",dict(data,owner="other"),400)
+            self.call("/project/sample/edit",data)
+            body=api.videos.return_value.update.call_args.kwargs["body"]
+            self.assertEqual(body["status"],dict(privacyStatus="public",embeddable=True))
+            self.assertEqual(body["snippet"]["tags"],["keep"])
+            self.assertEqual(body["snippet"]["description"],"Revised")
+            self.assertEqual(body["snippet"]["title"],"New")
+            self.assertEqual(s.project("sample")["video"],"abc")
 
     @unittest.skipUnless("inside-out" in s.styles(), "local template pack required")
     def test_edit(self):

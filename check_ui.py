@@ -9,14 +9,15 @@ import studio
 studio.home = studio.ROOT / ".checks" / secrets.token_hex(4)
 studio.home.mkdir(parents=True)
 studio.init()
-server = make_server("127.0.0.1",8787,studio.app,threaded=True)
+server = make_server("127.0.0.1",0,studio.app,threaded=True)
+studio.app.config["STUDIO_HOST"] = "127.0.0.1:"+str(server.server_port)
 Thread(target=server.serve_forever,daemon=True).start()
 with sync_playwright() as pw:
     chrome = pw.chromium.launch(channel="chrome")
     page = chrome.new_page(viewport={"width":1200,"height":800})
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
-    page.goto("http://127.0.0.1:8787")
+    page.goto("http://"+studio.app.config["STUDIO_HOST"])
     page.click("#start")
     page.fill("#project [name=title]", "What if Earth had two moons?")
     page.select_option("#style","mp4")
