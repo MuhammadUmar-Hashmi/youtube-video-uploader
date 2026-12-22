@@ -1,0 +1,10 @@
+.*
+!.gitignore
+__pycache__/
+*.json
+*.mp4
+*.log
+*.sqlite*
+*.pem
+*.wav
+*.env

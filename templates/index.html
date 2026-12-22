@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="studio" content="{{key}}"><title>Beyond Ordinary Studio</title>
+<link rel="stylesheet" href="/static/style.css"><script defer src="/static/app.js"></script></head>
+<body><header><div class="brand"><span class="mark">▶</span> Beyond Ordinary <small>STUDIO</small></div>
+<button id="account">Connect YouTube</button></header>
+<main><aside><div class="between"><h2>Projects</h2><button class="primary" id="new">+ New</button></div>
+<nav id="list"></nav></aside>
+<section id="intro"><div class="orb"></div><small>BEYOND ORDINARY / LOCAL STUDIO</small>
+<h1>Start your first video</h1><p>Build a Short from a local animation template or bring a finished MP4 to YouTube.</p>
+<button id="start" class="primary">Create project</button></section>
+<section id="editor" hidden><div class="between"><h2 id="heading"></h2><small id="status"></small></div>
+<div class="grid"><div><div class="screen"><video controls playsinline hidden></video><p id="placeholder">Preview appears here after rendering.</p></div>
+<div class="actions"><button id="render">Render MP4</button><a id="sheet" target="_blank">Storyboard ↗</a><a id="download" download="short.mp4">Download</a></div></div>
+<div><div id="brief"><b>Direct this Short in Codex</b><p>New projects contain example scenes. Customize the script and animation before publishing.</p><button id="copy">Copy production prompt</button><p id="path"></p></div>
+<form id="details"><fieldset><label>Video title<input name="title" required maxlength="100"></label>
+<label id="narration">Narration · render after editing<textarea name="script" rows="5"></textarea></label>
+<label>Description<textarea name="description" rows="4"></textarea></label>
+<label class="check"><input type="checkbox" name="kids"> Made for kids</label>
+<label class="check"><input type="checkbox" name="synthetic"> Realistic altered or synthetic content</label>
+<label>Visibility<select id="mode"><option>Private</option><option>Schedule public release</option></select></label>
+<label id="date" hidden>Release in local time<input type="datetime-local" name="date"></label>
+<div class="actions"><button value="save">Save</button><button class="primary" value="upload" id="upload">Review upload</button></div></fieldset></form>
+<a id="youtube" target="_blank">Open in YouTube Studio ↗</a></div></div></section></main>
+<dialog id="create"><form id="project"><h2>New project</h2><label>Working title<input name="title" required maxlength="100" placeholder="What if AI ran Earth for a day?"></label>
+<label>Starting point<select name="style" id="style">{% if 'inside-out' in styles %}<option value="orbit">Orbit · animate my script</option>{% endif %}{% for s in styles %}<option value="{{s}}">{{s|replace('-', ' ')|title}} · template</option>{% endfor %}<option value="mp4">Import MP4</option></select></label>
+<label id="script">English narration · one scene per line<textarea rows="5" name="script" placeholder="What if Earth had two moons?"></textarea>Orbit uses abstract motion graphics.</label>
+<input type="file" name="file" accept="video/mp4" hidden><div class="actions"><button type="button" class="close">Cancel</button><button class="primary">Create</button></div></form></dialog>
+<dialog id="login"><h2>YouTube connection</h2><p id="message"></p>
+<p>Use a Google Cloud desktop OAuth client with YouTube Data API v3 enabled. Save the downloaded file inside this project as <code>.studio/client_secret.json</code>.</p>
+<p>Google opens in your browser. Credentials stay on this computer. Disconnect removes the local token.</p>
+<div class="actions"><button class="close">Close</button><button id="loginBtn" class="primary">Sign in</button></div></dialog>
+<div id="toast" hidden role="status"></div></body></html>
