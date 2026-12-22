@@ -14,6 +14,10 @@
 <div class="actions"><button id="render">Render MP4</button><a id="sheet" target="_blank">Storyboard ↗</a><a id="download" download="short.mp4">Download</a></div></div>
 <div><div id="brief"><b>Direct this Short in Codex</b><p>New projects contain example scenes. Customize the script and animation before publishing.</p><button id="copy">Copy production prompt</button><p id="path"></p></div>
 <form id="details"><fieldset><label>Video title<input name="title" required maxlength="100"></label>
+<div id="storyTools" hidden>
+<label>Narrator<select name="voice"><option value="am_fenrir">Fenrir</option><option value="am_michael">Michael</option><option value="am_puck">Puck</option></select></label>
+<details><summary>Shot order · keep one line per shot</summary><ol id="shots"></ol></details>
+</div>
 <label id="narration">Narration · render after editing<textarea name="script" rows="5"></textarea></label>
 <label>Description<textarea name="description" rows="4"></textarea></label>
 <label class="check"><input type="checkbox" name="kids"> Made for kids</label>
@@ -23,7 +27,14 @@
 <div class="actions"><button value="save">Save</button><button class="primary" value="upload" id="upload">Review upload</button><button value="pipeline" id="pipeline">Render &amp; upload privately</button><button value="edit" id="edit" class="primary">Update on YouTube</button></div></fieldset></form>
 <a id="youtube" target="_blank">Open in YouTube Studio ↗</a></div></div></section></main>
 <dialog id="create"><form id="project"><h2>New project</h2><label>Working title<input name="title" required maxlength="100" placeholder="What if AI ran Earth for a day?"></label>
-<label>Starting point<select name="style" id="style">{% if 'inside-out' in styles %}<option value="orbit">Orbit · animate my script</option>{% endif %}{% for s in styles %}<option value="{{s}}">{{s|replace('-', ' ')|title}} · template</option>{% endfor %}<option value="mp4">Import MP4</option></select></label>
+<label>Starting point<select name="style" id="style">
+{% if 'inside-out' in styles %}<option value="orbit">Orbit · animate my script</option>{% endif %}
+{% if 'tall-tale' in styles %}
+<option value="mystery-1">Chess mystery · 1 · Set up the clues</option>
+<option value="mystery-2">Chess mystery · 2 · Reveal the motive</option>
+{% endif %}
+{% for s in styles %}<option value="{{s}}">{{s|replace('-', ' ')|title}} · template</option>{% endfor %}
+<option value="mp4">Import MP4</option></select></label>
 <label id="script">English narration · one scene per line<textarea rows="5" name="script" placeholder="What if Earth had two moons?"></textarea>Orbit uses abstract motion graphics.</label>
 <input type="file" name="file" accept="video/mp4" hidden><div class="actions"><button type="button" class="close">Cancel</button><button class="primary">Create</button></div></form></dialog>
 <dialog id="login"><h2>YouTube connection</h2><p id="message"></p>

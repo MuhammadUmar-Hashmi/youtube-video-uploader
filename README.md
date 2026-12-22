@@ -10,6 +10,10 @@ Double-click **Setup.cmd** once. This downloads uv, Python 3.11 if needed, packa
 
 ## Make a video
 
+**Chess mystery** templates use the separately installed Tall Tale engine. Part 1 establishes a contradiction, builds visual clues and ends with a clue. Part 2 restates the mystery, shows a flashback and gives the characters a second motive. Both are fictional. Create one project per part. Open Shot order to follow the narration, keep the line count and select a narrator before rendering. For a different story use Copy production prompt and customize the sets and actions alongside the script. The editor alone keeps the existing chess scenes.
+
+The two projects use the reusable cast, chess room, workbench, animated chessboard, clocks, tea and monitor in story.js. Scripts and camera beats are paired in stories.py. Full renders automatically check for 1080×1920 output, audio and video agreement, missing caption lines, silent narration and excessive clipping. Review the storyboard and listen before authorizing release. Automated checks cannot judge the story or spot every visual error.
+
 - **Orbit** uses the local Inside Out rendering engine with original abstract space, network and signal graphics. Paste English narration, one scene per line (1–30 lines, up to 180 characters each). Edit narration in the dashboard and choose Render MP4. Review sound, captions, storyboard and video. The preview shows the last successful render.
 - **Six template styles** start with example scripts and scenes. Use Copy production prompt and paste it into Codex in the parent workspace. Have it research the subject and customize script.json and src/shots.js in the displayed project folder. Render after authoring. A title alone does not rewrite example scenes.
 - **Import MP4** brings in a finished video, including long-form. Use browser-compatible H.264/AAC and keep the request below 2 GiB. Imported files bypass rendering.

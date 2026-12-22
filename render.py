@@ -1,6 +1,7 @@
 import subprocess
 import sys
 from prepare import PACK
+from quality import preflight
 
 
 def render(folder, progress, test=False):
@@ -13,7 +14,7 @@ def render(folder, progress, test=False):
         ("Checking scenes", capture + ["check"]),
         ("Timing effects", capture + ["cues"]),
         ("Mixing sound", [sys.executable, "tools/mix.py", "."]),
-        ("Building storyboard", capture + ["sheet", "review/all.jpg", "1", "8"]),
+        ("Building storyboard", capture + ["sheet", "review/all.jpg", "0.5", "10"]),
         ("Rendering", capture + ["video", "renders/new.mp4"] +
          (["2", "6", "--draft"] if test else [])),
         ("Verifying", ["ffmpeg", "-v", "error", "-xerror", "-i", "renders/new.mp4",
@@ -28,4 +29,7 @@ def render(folder, progress, test=False):
             log.flush()
             if result.returncode or (label == "Checking scenes" and "CHECK OK" not in result.stdout):
                 raise ValueError(f"{label} failed. See {folder.name}/render.log")
+    if not test:
+        progress("Checking narration, captions and video")
+        preflight(folder, "renders/new.mp4")
     (folder / "renders/new.mp4").replace(folder / "video.mp4")

@@ -62,7 +62,14 @@ function draw() {
   $('#youtube').hidden = !r.video;
   $('#youtube').href = 'https://studio.youtube.com/video/'+encodeURIComponent(r.video)+'/edit';
   if (!previous || previous.video !== r.video) {
-    $('#narration').hidden = fields.script.disabled = !!r.video || r.style !== 'orbit';
+    $('#storyTools').hidden = fields.voice.disabled = !!r.video || !r.shots;
+    fields.voice.value = r.voice || 'am_fenrir';
+    $('#shots').replaceChildren(...(r.shots || []).map((shot,i)=>{
+      const li = document.createElement('li');
+      li.textContent = shot+' · '+r.script.split('\n')[i];
+      return li;
+    }));
+    $('#narration').hidden = fields.script.disabled = !!r.video || (!r.shots && r.style !== 'orbit');
     fields.script.value = r.script || '';
     fields.title.value = r.title;
     fields.description.value = r.description;
@@ -116,6 +123,11 @@ $('#project').onsubmit = async e => {
   } finally {button.disabled = false;}
 };
 $('#copy').onclick = async () => {
+  if(previous.shots) {
+    await navigator.clipboard.writeText('Create an original fictional two-part mystery in the local project youtube-video-uploader/.studio/'+selected+
+      '. Topic: '+fields.title.value+'. Match the selected story part. Use a contradiction, three visible clues, and a reveal that changes their meaning. Adapt script.json and src/shots.js together. Keep the fiction label, character continuity and smaller subtitles. Leave publication to me.');
+    return note('Fiction prompt copied.');
+  }
   await navigator.clipboard.writeText('Use the local faceless-shorts skill. In youtube-video-uploader/.studio/'+selected+
     ' customize this existing '+previous.style+' project for Beyond Ordinary. Topic: '+fields.title.value+
     '. Research sources, propose a 35-second English script and original shots for approval, then update script.json and src/shots.js in that folder. Leave uploading to me.');

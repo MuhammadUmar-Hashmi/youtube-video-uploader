@@ -12,6 +12,7 @@ from flask import Flask, request, abort, render_template, send_file
 from prepare import PACK, ROOT
 from render import render
 import youtube
+import stories
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024**3
@@ -87,6 +88,11 @@ def state():
         if row["style"] == "orbit":
             script = json.loads((folder / "script.json").read_text(encoding="utf8"))
             row["script"] = "\n".join(line["text"] for line in script["lines"])
+        if row["style"] in ("mystery-1","mystery-2"):
+            script = json.loads((folder / "script.json").read_text(encoding="utf8"))
+            row["script"] = "\n".join(line["text"] for line in script["lines"])
+            row["voice"] = script["voice"]
+            row["shots"] = [line["shot"] for line in script["lines"]]
     return dict(rows=rows, account=account(), auth=auth,
                 configured=(home / "client_secret.json").is_file())
 
@@ -148,12 +154,17 @@ def create():
         file.stream.seek(0)
         folder.mkdir()
         file.save(folder / "video.mp4")
-    elif style in styles() or (style == "orbit" and "inside-out" in styles()):
+    elif (style in styles() or (style == "orbit" and "inside-out" in styles())
+          or (style in ("mystery-1","mystery-2") and "tall-tale" in styles())):
         base = style
+        if style in ("mystery-1","mystery-2"):
+            base = "tall-tale"
         if style == "orbit":
             base = "inside-out"
             lines = narration()
         shutil.copytree(PACK / "styles" / base / "example", folder)
+        if style in ("mystery-1","mystery-2"):
+            stories.install(folder, int(style[-1]))
         if style == "orbit":
             shutil.copyfile(ROOT / "orbit.js", folder / "src/shots.js")
             (folder / "script.json").write_text(json.dumps(dict(
@@ -221,11 +232,21 @@ def update(uid, action):
         elif action in ("save", "upload", "pipeline", "edit"):
             data = request.form
             name = title()
-            if action != "edit" and row["style"] == "orbit" and "script" in data:
+            if action != "edit" and row["style"] in ("orbit","mystery-1","mystery-2") and "script" in data:
                 file = home / uid / "script.json"
                 script = json.loads(file.read_text(encoding="utf8"))
                 lines = narration()
-                if script["lines"] != lines:
+                changed = script["lines"] != lines
+                if row["style"].startswith("mystery"):
+                    voice = data.get("voice", script["voice"])
+                    if voice not in ("am_fenrir","am_michael","am_puck"):
+                        raise ValueError("Unknown narrator.")
+                    if len(lines) != len(script["lines"]):
+                        raise ValueError("Keep one line per existing shot.")
+                    lines = [dict(old, **new) for old,new in zip(script["lines"],lines)]
+                    changed = script["lines"] != lines or script["voice"] != voice
+                    script["voice"] = voice
+                if changed:
                     if action == "upload":
                         raise ValueError("Render the updated narration before uploading.")
                     script.update(lines=lines, title=name)

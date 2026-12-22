@@ -8,6 +8,30 @@ import youtube
 
 
 class Studio(unittest.TestCase):
+    def test_caption_preflight(self):
+        from quality import validate_timing
+        words = [dict(s=.1,e=.4,line=0),dict(s=.55,e=.8,line=1)]
+        validate_timing(["One","Two"],words,1)
+        with self.assertRaises(ValueError):
+            validate_timing(["One","Two"],words[:1],1)
+        with self.assertRaises(ValueError):
+            validate_timing(["One","Two"],words,.4)
+
+    @unittest.skipUnless("tall-tale" in s.styles(), "template pack needed")
+    def test_fiction(self):
+        import json
+        for part in (1,2):
+            uid=self.call("/new",dict(title="Chess",style=f"mystery-{part}")).json["id"]
+            folder=s.home/uid
+            self.assertEqual(json.loads((folder/"script.json").read_text())["part"],part)
+            self.assertIn("rookBot",(folder/"src/shots.js").read_text(encoding="utf8"))
+            row = self.call("/state").json["rows"][0]
+            self.call("/project/"+uid+"/save",dict(title="Test",script="Incomplete"),400)
+            self.call("/project/"+uid+"/save",dict(title="Test",script=row["script"],voice="am_puck"))
+            saved = self.call("/state").json["rows"][0]
+            self.assertEqual(saved["voice"],"am_puck")
+            self.assertEqual(saved["shots"],row["shots"])
+
     def setUp(self):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
