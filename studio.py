@@ -262,7 +262,7 @@ def update(uid, action):
 if __name__ == "__main__":
     from waitress import create_server
     init()
-    server = create_server(app, host="127.0.0.1", port=8787, max_request_body=2*1024**3)
+    server = create_server(app, host="127.0.0.1", port=8787, max_request_body_size=2*1024**3)
     print("Beyond Ordinary Studio  http://127.0.0.1:8787", flush=True)
     if "--open" in sys.argv:
         webbrowser.open("http://127.0.0.1:8787")
