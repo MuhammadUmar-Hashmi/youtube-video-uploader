@@ -10,7 +10,7 @@ function note(text) {
   timer = setTimeout(() => toast.hidden = true, 5000);
 }
 async function post(path, body) {
-  const response = await fetch(path, {method:'POST', headers:{'X-Studio':$('meta[name=studio]').content}, body});
+  const response = await fetch(path, {method:'POST', headers:{'X-Channel':state?.account.id||'', 'X-Studio':$('meta[name=studio]').content}, body});
   if (!response.ok) throw Error((await response.text()).slice(0,250));
   return response.json();
 }
@@ -26,10 +26,18 @@ function choose(id) {
 }
 function draw() {
   const a = state.account;
+  $('#switch').replaceChildren(...state.channels.map(x=>new Option(x.title+' · '+x.id.slice(-5),x.id,false,x.id===a.id)));
+  $('#switch').hidden=!a.id;
+  $('#overview').textContent=state.channels.length+' connected · '+state.rows.length+' projects';
+  $('#calendar').replaceChildren(...state.rows.filter(x=>x.video&&x.publish&&Date.parse(x.publish)>Date.now()).sort((x,y)=>Date.parse(x.publish)-Date.parse(y.publish)).map(x=>{
+    const el=document.createElement('li');el.textContent=new Date(x.publish).toLocaleString()+' · '+x.title;return el;
+  }));
   $('#account').textContent = state.auth || a.title || 'Connect YouTube';
   $('#list').replaceChildren();
-  selected ||= state.rows[0]?.id;
-  for(const item of state.rows) {
+  const filter=$('#filter').value;
+  const rows=state.rows.filter(x=>!filter||(filter==='draft'?!x.video:filter==='scheduled'?x.video&&Date.parse(x.publish)>Date.now():!!x.video));
+  if(!rows.some(x=>x.id===selected)){selected=rows[0]?.id;previous=null}
+  for(const item of rows) {
     const btn = document.createElement('button');
     btn.textContent = item.title;
     const label = document.createElement('span');
@@ -40,7 +48,7 @@ function draw() {
     $('#list').append(btn);
   }
   const r = state.rows.find(v => v.id === selected);
-  if (!r) return;
+  if (!r){$('#editor').hidden=true;$('#intro').hidden=false;$('video').removeAttribute('src');return;}
   $('#intro').hidden = true;
   $('#editor').hidden = false;
   $('#heading').textContent = r.title;
@@ -62,8 +70,21 @@ function draw() {
   $('#youtube').hidden = !r.video;
   $('#youtube').href = 'https://studio.youtube.com/video/'+encodeURIComponent(r.video)+'/edit';
   if (!previous || previous.video !== r.video) {
+    $('#audioTools').hidden=!!r.video||r.style==='mp4';
+    $('#reference').textContent=r.source?'Engineering reference · '+r.source:'';
+    $('#tracks').replaceChildren();
+    for(const track of ['voice','music','effects']){
+      const label=document.createElement('label');
+      label.textContent=track+(r.mix?' · replace':'');
+      const input=document.createElement('input');input.type='file';input.accept='.wav';input.name='track_'+track;
+      if(r.mix){const player=document.createElement('audio');player.controls=true;player.preload='none';player.src='/media/'+r.id+'/'+track;label.append(player)}
+      label.append(input);$('#tracks').append(label)
+    }
+    fields.musicLevel.value=r.mix?.music??-28;
+    fields.fxLevel.value=r.mix?.effects??-26;
+    fields.cues.value=(r.mix?.cues||[]).map(a=>a.join(', ')).join('\n');
     $('#storyTools').hidden = fields.voice.disabled = !!r.video || !r.shots;
-    fields.voice.value = r.voice || 'am_fenrir';
+    fields.voice.disabled ||= !!r.mix; fields.voice.closest('label').hidden=!!r.mix; fields.voice.value = r.voice || 'am_fenrir';
     $('#shots').replaceChildren(...(r.shots || []).map((shot,i)=>{
       const li = document.createElement('li');
       li.textContent = shot+' · '+r.script.split('\n')[i];
@@ -91,7 +112,7 @@ function draw() {
   previous = r;
 }
 async function refresh() {
-  state = await (await fetch('/state')).json();
+  const next=await (await fetch('/state')).json(); if(state?.account.id!==next.account.id){selected=null;previous=null;$('#filter').value=''} state=next;
   draw();
 }
 $('#mode').onchange = () => {
@@ -104,7 +125,7 @@ document.querySelectorAll('.close').forEach(b => b.onclick = () => b.closest('di
 $('#style').onchange = () => {
   $('#script').hidden = $('#style').value !== 'orbit';
   $('#script textarea').required = !$('#script').hidden;
-  const file = $('input[type=file]');
+  const file = $('#project input[type=file]');
   file.disabled = file.hidden = $('#style').value !== 'mp4';
   file.required = !file.disabled;
 };
@@ -119,21 +140,39 @@ $('#project').onsubmit = async e => {
     e.target.reset();
     $('#style').onchange();
     await refresh();
-    choose(data.id);
+    $('#filter').value='';choose(data.id);
   } finally {button.disabled = false;}
 };
 $('#copy').onclick = async () => {
+  if(previous.style==='concrete'){
+    await navigator.clipboard.writeText('Produce a verified engineering story in .studio/'+selected+'. Use a visual puzzle, human reaction, cutaway and reveal. Verify the mechanism against primary sources and record URLs. Adapt script.json and src/shots.js together. Match recorded audio and cues. No upload.');
+    return note('Engineering prompt copied.')
+  }
   if(previous.shots) {
     await navigator.clipboard.writeText('Create an original fictional two-part mystery in the local project youtube-video-uploader/.studio/'+selected+
       '. Topic: '+fields.title.value+'. Match the selected story part. Use a contradiction, three visible clues, and a reveal that changes their meaning. Adapt script.json and src/shots.js together. Keep the fiction label, character continuity and smaller subtitles. Leave publication to me.');
     return note('Fiction prompt copied.');
   }
   await navigator.clipboard.writeText('Use the local faceless-shorts skill. In youtube-video-uploader/.studio/'+selected+
-    ' customize this existing '+previous.style+' project for Beyond Ordinary. Topic: '+fields.title.value+
+    ' customize this existing '+previous.style+' project for '+(state.account.brand||state.account.title||'my channel')+'. Topic: '+fields.title.value+
     '. Research sources, propose a 35-second English script and original shots for approval, then update script.json and src/shots.js in that folder. Leave uploading to me.');
   note('Prompt copied. Paste it into Codex.');
 };
+$('#filter').onchange=()=>{previous=null;draw()};
+$('#channels').onclick=()=>$('#account').click();
+$('#switch').onchange=async e=>{
+ const d=new FormData();d.set('id',e.target.value);
+ try{await post('/account/switch',d)}finally{await refresh()}
+};
+$('#settings').onclick=()=>{
+ if(!state.account.id)return $('#account').click();
+ for(const el of $('#preferences').elements)if(el.name)el.value=state.account[el.name];
+ $('#prefs').showModal()
+};
+$('#preferences').onsubmit=async e=>{e.preventDefault();await post('/account/settings',new FormData(e.target));$('#prefs').close();await refresh()};
+$('#addChannel').onclick=async()=>{await post('/account/connect');$('#login').close();await refresh()};
 $('#account').onclick = () => {
+  $('#addChannel').hidden=!state.account.id;
   $('#upgradeBox').hidden = !state.account.id || state.account.editing;
   $('#message').textContent = state.account.title || state.auth || (state.configured ? 'Desktop client found' : 'Desktop client needed');
   $('#loginBtn').textContent = state.account.id ? 'Disconnect' : 'Sign in';
@@ -145,12 +184,15 @@ $('#upgrade').onclick = async () => {
   await refresh();
 };
 $('#loginBtn').onclick = async () => {
+  if(state.account.id&&!confirm('Disconnect '+state.account.title+'? Projects stay on disk.'))return;
   await post('/account/'+(state.account.id ? 'disconnect':'connect'));
   $('#login').close();
   await refresh();
 };
 function metadata() {
   const data = new FormData($('#details'));
+  if(previous.video||previous.style==='mp4')for(const k of ['musicLevel','fxLevel','cues','track_voice','track_music','track_effects'])data.delete(k);
+  if(!Array.from(data).some(([k,v])=>k.startsWith('track_')&&v.size)&&!previous.mix)for(const k of ['musicLevel','fxLevel','cues'])data.delete(k);
   data.set('publish', fields.date.required && fields.date.value ? new Date(fields.date.value).toISOString() : '');
   return data;
 }
@@ -158,7 +200,7 @@ $('#render').onclick = async () => {
   if (!confirm('Render the current project files? Unedited templates produce the example video. A successful render replaces the previous preview.')) return;
   const path = '/project/'+selected;
   await post(path+'/save', metadata());
-  await post(path+'/render');
+  previous=null;await post(path+'/render');
   await refresh();
 };
 $('#details').onsubmit = async e => {
@@ -170,12 +212,12 @@ $('#details').onsubmit = async e => {
     const visibility = data.get('publish') ? 'Public on '+new Date(data.get('publish')).toLocaleString() : $('#mode').selectedOptions[0].text;
     const task = action === 'pipeline' ? 'Render current files and upload automatically without preview. Unedited templates include sample scenes.' :
       action === 'edit' ? 'Update the existing video '+previous.video+'?' : 'Upload this reviewed video?';
-    if (!confirm(task+'\n'+state.account.title+' · '+visibility+'\n'+fields.title.value+'\n'+fields.description.value)) return;
+    if (!confirm(task+'\n'+state.account.title+' ('+state.account.id+') · '+visibility+'\n'+fields.title.value+'\n'+fields.description.value)) return;
     data.set('approved','yes');
     data.set('owner',state.account.id);
   }
   const result = await post('/project/'+selected+'/'+action, data);
-  if(action === 'edit') previous=null;
+  previous=null;
   note(action === 'edit' ? 'YouTube visibility · '+result.visibility : action === 'save' ? 'Details saved' : 'Upload queued');
   await refresh();
 };

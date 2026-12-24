@@ -13,6 +13,10 @@ from prepare import PACK, ROOT
 from render import render
 import youtube
 import stories
+import channels
+import concrete
+import wave
+from functools import wraps
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024**3
@@ -36,6 +40,7 @@ def init():
         stage TEXT DEFAULT 'Draft', busy INTEGER DEFAULT 0, video TEXT DEFAULT '',
         owner TEXT DEFAULT '', publish TEXT DEFAULT '', kids INTEGER DEFAULT 0,
         synthetic INTEGER DEFAULT 0)""")
+    channels.migrate(home,db)
     db("UPDATE project SET stage='Interrupted. Check YouTube before retrying.',busy=0 WHERE busy=1")
 
 
@@ -44,12 +49,18 @@ def styles():
 
 
 def account():
-    file = home / "account.json"
-    if not file.exists():
-        return {}
-    data = json.loads(file.read_text(encoding="utf8"))
-    return dict(title=data["title"], id=data["id"],
-                editing=youtube.EDIT in data["token"].get("scopes", []))
+    return next((a for a in channels.profiles(home,db) if a["active"]), {})
+
+
+def scoped(fn):
+    @wraps(fn)
+    def guarded(*args, **kwargs):
+        with lock:
+            current = account().get("id","")
+            if request.headers.get("X-Channel","") != current:
+                raise ValueError("Channel changed. Reload before continuing.")
+            return fn(*args, **kwargs)
+    return guarded
 
 
 @app.before_request
@@ -80,33 +91,43 @@ def index():
 
 @app.get("/state")
 def state():
-    rows = db("SELECT * FROM project ORDER BY rowid DESC")
+    with lock:
+        active = account()
+        profiles = channels.profiles(home,db)
+        rows = db("SELECT * FROM project WHERE workspace=? ORDER BY rowid DESC",(active.get("id",""),))
     for row in rows:
         folder = home / row["id"]
+        if (folder/"audio.json").is_file():
+            row["mix"] = json.loads((folder/"audio.json").read_text())
+        if row["style"]=="concrete":
+            row["source"] = concrete.SOURCE
         row.update(ready=(folder / "video.mp4").exists(),
                    sheet=(folder / "review/all.jpg").exists())
         if row["style"] == "orbit":
             script = json.loads((folder / "script.json").read_text(encoding="utf8"))
             row["script"] = "\n".join(line["text"] for line in script["lines"])
-        if row["style"] in ("mystery-1","mystery-2"):
+        if row["style"] in ("mystery-1","mystery-2","concrete"):
             script = json.loads((folder / "script.json").read_text(encoding="utf8"))
             row["script"] = "\n".join(line["text"] for line in script["lines"])
             row["voice"] = script["voice"]
             row["shots"] = [line["shot"] for line in script["lines"]]
-    return dict(rows=rows, account=account(), auth=auth,
+    return dict(rows=rows, account=active, channels=profiles, auth=auth,
                 configured=(home / "client_secret.json").is_file())
 
 
-def login(editing):
+def login(editing, expected):
     global auth
     try:
-        youtube.connect(home, editing)
+        data = youtube.connect(home, editing, expected)
+        with lock:
+            channels.install(home, db, data)
         auth = ""
     except Exception as exc:
         auth = f"Sign-in failed ({type(exc).__name__}). Check the Desktop client, test user and consent."
 
 
 @app.post("/account/<action>")
+@scoped
 def manage(action):
     global auth
     with lock:
@@ -118,9 +139,27 @@ def manage(action):
             if not (home / "client_secret.json").is_file():
                 raise ValueError("Add the desktop client file first.")
             auth = "Waiting for Google"
-            threading.Thread(target=login, args=(action=="upgrade",), daemon=True).start()
+            threading.Thread(target=login, args=(action=="upgrade",account().get("id")), daemon=True).start()
         elif action == "disconnect":
-            (home / "account.json").unlink(missing_ok=True)
+            if not account(): raise ValueError("No channel selected.")
+            cid = account()["id"]
+            channels.directory(home,cid).joinpath("account.json").unlink()
+            auth = ""
+            remaining = channels.profiles(home,db)
+            channels.select(db, remaining[0]["id"] if remaining else "")
+        elif action == "switch":
+            cid = request.form.get("id")
+            if not any(a["id"]==cid for a in channels.profiles(home,db)):
+                raise ValueError("Unknown channel.")
+            channels.select(db,cid)
+        elif action == "settings":
+            d = request.form
+            if not account() or d["voice"] not in ("am_fenrir","am_michael","am_puck") or d["category"] not in ("27","28","24","22"):
+                raise ValueError("Invalid channel preferences.")
+            if len(d["brand"])>32 or len(d["footer"])>500 or any(c in d["footer"] for c in "<>"):
+                raise ValueError("Check branding or default description.")
+            db("UPDATE profile SET brand=?,footer=?,voice=?,category=? WHERE active=1",
+               (d["brand"].strip(),d["footer"],d["voice"],d["category"]))
             auth = ""
         else:
             abort(404)
@@ -142,7 +181,9 @@ def narration():
 
 
 @app.post("/new")
+@scoped
 def create():
+    a = account()
     name = title()
     uid = secrets.token_hex(8)
     folder = home / uid
@@ -155,27 +196,33 @@ def create():
         folder.mkdir()
         file.save(folder / "video.mp4")
     elif (style in styles() or (style == "orbit" and "inside-out" in styles())
-          or (style in ("mystery-1","mystery-2") and "tall-tale" in styles())):
+          or (style in ("mystery-1","mystery-2","concrete") and "tall-tale" in styles())):
         base = style
-        if style in ("mystery-1","mystery-2"):
+        if style in ("mystery-1","mystery-2","concrete"):
             base = "tall-tale"
         if style == "orbit":
             base = "inside-out"
             lines = narration()
         shutil.copytree(PACK / "styles" / base / "example", folder)
-        if style in ("mystery-1","mystery-2"):
-            stories.install(folder, int(style[-1]))
+        if style in ("mystery-1","mystery-2","concrete"):
+            if style=="concrete":
+                concrete.install(folder,a.get("brand") or a.get("title",""))
+            else:
+                stories.install(folder, int(style[-1]))
         if style == "orbit":
             shutil.copyfile(ROOT / "orbit.js", folder / "src/shots.js")
             (folder / "script.json").write_text(json.dumps(dict(
-                title=name, voice="am_michael", music="bed", lines=lines)), encoding="utf8")
+                title=name, voice=a.get("voice","am_michael"), music="bed", lines=lines)), encoding="utf8")
         for sub in ["review", "renders"]:
             (folder / sub).mkdir(exist_ok=True)
         (folder / "brief.txt").write_text(name, encoding="utf8")
     else:
         raise ValueError("Unknown template.")
-    db("INSERT INTO project(id,title,style,stage) VALUES(?,?,?,?)",
-       (uid, name, style, "Ready" if style == "mp4" else "Draft"))
+    if style.startswith("mystery") and a:
+        f = folder / "script.json"
+        f.write_text(json.dumps(dict(json.loads(f.read_text("utf8")),voice=a["voice"])),encoding="utf8")
+    db("INSERT INTO project(id,title,style,stage,workspace,description) VALUES(?,?,?,?,?,?)",
+       (uid, name, style, "Ready" if style == "mp4" else "Draft", a.get("id",""),a.get("footer","")))
     return {"id": uid}
 
 
@@ -188,8 +235,9 @@ def project(uid):
 
 @app.get("/media/<uid>/<kind>")
 def media(uid, kind):
-    project(uid)
-    path = home / uid / {"movie": "video.mp4", "sheet": "review/all.jpg"}.get(kind, "missing")
+    if project(uid)["workspace"] != account().get("id",""):
+        abort(404)
+    path = home / uid / {"voice":"voice.wav","effects":"effects.wav","music":"music.wav","movie": "video.mp4", "sheet": "review/all.jpg"}.get(kind, "missing")
     if not path.is_file():
         abort(404)
     return send_file(path, conditional=True)
@@ -207,7 +255,8 @@ def work(uid, action, mode="private"):
             row = project(uid)
             row["visibility"] = mode if action == "upload" else "private"
             progress("Uploading")
-            video, scheduled = youtube.upload(home, home / uid / "video.mp4", row, progress)
+            row["category"] = db("SELECT category FROM profile WHERE id=?",(row["owner"],))[0]["category"]
+            video, scheduled = youtube.upload(channels.directory(home,row["owner"]), home / uid / "video.mp4", row, progress)
             stage = "Scheduled" if scheduled else "Uploaded · check visibility in Studio"
     except Exception as exc:
         stage = str(exc) if action == "render" and isinstance(exc, ValueError) else (
@@ -216,10 +265,51 @@ def work(uid, action, mode="private"):
     db("UPDATE project SET busy=0, stage=?, video=? WHERE id=?", (stage, video, uid))
 
 
+def save_audio(folder,action):
+    files = {k:request.files.get("track_"+k) for k in ("voice","music","effects")}
+    files = {k:v for k,v in files.items() if v}
+    path = folder/"audio.json"
+    if not files and "musicLevel" not in request.form:
+        return False
+    old = json.loads(path.read_text()) if path.exists() else {}
+    if not old and len(files)!=3:
+        raise ValueError("Attach all three WAV tracks for your first mix.")
+    cfg = dict(old,music=int(request.form["musicLevel"]),effects=int(request.form["fxLevel"]),cues=[])
+    if not -40<=cfg["music"]<=-25 or not -40<=cfg["effects"]<=-20:
+        raise ValueError("Check audio levels.")
+    for line in request.form.get("cues","").splitlines():
+        if not line.strip(): continue
+        t,a,b,g = map(float,line.split(","))
+        if not (0<=t<7200 and 0<=a<b<=7200 and -60<=g<=10) or len(cfg["cues"])>=150:
+            raise ValueError("Check cue times and gain.")
+        cfg["cues"].append([t,a,b,g])
+    if not files and cfg==old:
+        return False
+    if action!="save" or project(folder.name)["style"]=="mp4":
+        raise ValueError("Save audio changes separately before rendering or uploading.")
+    for k,f in files.items():
+        try:
+            with wave.open(f.stream,"rb") as w:
+                if not 0<w.getnframes()<=w.getframerate()*7200:
+                    raise ValueError("Invalid track duration.")
+        except (wave.Error,EOFError):
+            raise ValueError("Use uncompressed PCM WAV files.")
+        f.stream.seek(0)
+        f.save(folder/(k+".tmp"))
+    for k in files:
+        (folder/(k+".tmp")).replace(folder/(k+".wav"))
+    path.write_text(json.dumps(cfg))
+    db("UPDATE project SET stage='Audio changed - render again',owner='' WHERE id=?",(folder.name,))
+    return True
+
+
 @app.post("/project/<uid>/<action>")
+@scoped
 def update(uid, action):
     with lock:
         row = project(uid)
+        if row["workspace"] != account().get("id",""):
+            abort(404)
         if row["busy"] or bool(row["video"]) != (action == "edit"):
             raise ValueError("This project is locked.")
         mode = request.form.get("visibility", "private")
@@ -232,12 +322,12 @@ def update(uid, action):
         elif action in ("save", "upload", "pipeline", "edit"):
             data = request.form
             name = title()
-            if action != "edit" and row["style"] in ("orbit","mystery-1","mystery-2") and "script" in data:
+            if action != "edit" and row["style"] in ("orbit","mystery-1","mystery-2","concrete") and "script" in data:
                 file = home / uid / "script.json"
                 script = json.loads(file.read_text(encoding="utf8"))
                 lines = narration()
                 changed = script["lines"] != lines
-                if row["style"].startswith("mystery"):
+                if row["style"]!="orbit":
                     voice = data.get("voice", script["voice"])
                     if voice not in ("am_fenrir","am_michael","am_puck"):
                         raise ValueError("Unknown narrator.")
@@ -247,12 +337,21 @@ def update(uid, action):
                     changed = script["lines"] != lines or script["voice"] != voice
                     script["voice"] = voice
                 if changed:
+                    if (home/uid/"audio.json").exists() and not request.files.get("track_voice"):
+                        raise ValueError("Attach updated voice audio with the new script.")
                     if action == "upload":
                         raise ValueError("Render the updated narration before uploading.")
                     script.update(lines=lines, title=name)
+                    row["stage"] = "Script changed · render again"
+            if action!="edit":
+                rewrite = row["stage"].startswith("Script changed")
+                if save_audio(home/uid,action):
+                    row["stage"]="Audio changed · render again"
+                if rewrite and "script" in data and row["style"] in ("orbit","mystery-1","mystery-2","concrete"):
                     tmp = file.with_suffix(".tmp")
                     tmp.write_text(json.dumps(script), encoding="utf8")
                     tmp.replace(file)
+                    db("UPDATE project SET stage=?,owner='' WHERE id=?",(row["stage"],uid))
                     row["stage"] = "Script changed · render again"
             desc = data.get("description", "")
             if len(desc.encode()) > 5000 or any(c in desc for c in "<>"):
@@ -268,7 +367,7 @@ def update(uid, action):
                 row["stage"] = "Ready"
             upload = action in ("upload","pipeline","edit")
             if upload:
-                if action == "upload" and (mode == "keep" or (row["stage"] != "Ready" and not row["owner"])):
+                if action == "upload" and (mode == "keep" or row["stage"] != "Ready"):
                     raise ValueError("Complete a successful render first.")
                 owner = account().get("id")
                 if not owner or owner != data.get("owner") or auth == "Waiting for Google":
@@ -283,7 +382,7 @@ def update(uid, action):
                     if owner != row["owner"] or not account().get("editing"):
                         raise ValueError("Enable editing for the original channel.")
                     try:
-                        result = youtube.edit(home,row,name,desc,mode,when)
+                        result = youtube.edit(channels.directory(home,owner),row,name,desc,mode,when)
                     except ValueError:
                         raise
                     except Exception:

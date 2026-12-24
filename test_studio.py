@@ -42,9 +42,10 @@ class Studio(unittest.TestCase):
         self.c = s.app.test_client()
 
     def call(self, path, data=None, code=200):
+        if (s.home/"account.json").exists(): s.channels.migrate(s.home,s.db)
         res = self.c.open(path, base_url="http://127.0.0.1:8787",
                           method="GET" if data is None else "POST",
-                          headers={"X-Studio": s.key}, data=data)
+                          headers={"X-Studio": s.key,"X-Channel":s.account().get("id","")}, data=data)
         self.assertEqual(res.status_code, code, res.data[:100])
         return res
 
@@ -135,3 +136,44 @@ class Studio(unittest.TestCase):
         self.call("/project/"+uid+"/save", dict(title="Orbit", script="Updated."))
         self.assertEqual(self.call("/state").json["rows"][0]["script"], "Updated.")
         self.assertIn("render again", s.project(uid)["stage"])
+
+    def test_channels(self):
+        for i in ("one","two","three"):
+            s.channels.install(s.home,s.db,dict(id=i,title=i,token={"secret":"hidden"}))
+            self.call("/new",dict(title=i,style="mp4",file=(io.BytesIO(b"0000ftypisom"),"x.mp4")))
+            state=self.call("/state").json
+            self.assertEqual([r["title"] for r in state["rows"]],[i])
+            self.assertNotIn("secret",str(state))
+        self.assertEqual(len(state["channels"]),3)
+        uid=state["rows"][0]["id"]
+        self.call("/account/settings",dict(brand="My channel",footer="hello",voice="am_puck",category="28"))
+        self.call("/account/switch",dict(id="one"))
+        self.assertEqual(s.account()["brand"],"")
+        self.call("/media/"+uid+"/movie",code=404)
+        self.call("/project/"+uid+"/save",dict(title="No"),404)
+        stale=self.c.post("/account/disconnect",base_url="http://127.0.0.1:8787",headers={"X-Studio":s.key,"X-Channel":"three"})
+        self.assertEqual(stale.status_code,400)
+        self.call("/account/disconnect",{})
+        self.assertEqual(len(self.call("/state").json["channels"]),2)
+        self.call("/account/switch",dict(id="three"))
+        self.assertEqual(s.account()["brand"],"My channel")
+        self.assertEqual(self.call("/state").json["rows"][0]["id"],uid)
+
+    @unittest.skipUnless("tall-tale" in s.styles(),"pack required")
+    def test_engineering_mix(self):
+        import wave
+        uid=self.call("/new",dict(title="Road",style="concrete")).json["id"]
+        row=self.call("/state").json["rows"][0]
+        self.assertEqual(len(row["shots"]),18)
+        path="/project/"+uid+"/save"
+        data=dict(title="Road",musicLevel="-28",fxLevel="-25",cues="2,0,1,-3")
+        self.call(path,data,400)
+        buf=io.BytesIO()
+        with wave.open(buf,"wb") as wav:
+            wav.setparams((1,2,24000,0,"NONE","NONE"))
+            wav.writeframes(bytes(48000))
+        tracks={"track_"+k:(io.BytesIO(buf.getvalue()),"clip.wav") for k in ("voice","music","effects")}
+        self.call(path,dict(data,**tracks))
+        self.assertEqual(self.call("/state").json["rows"][0]["mix"]["effects"],-25)
+        self.call(path,dict(data,script=row["script"]+" updated"),400)
+        self.call(path,dict(data,cues="2,1,0,5"),400)

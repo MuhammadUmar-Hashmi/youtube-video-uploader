@@ -23,24 +23,22 @@ def channel(api):
 EDIT = "https://www.googleapis.com/auth/youtube.force-ssl"
 
 
-def connect(home, editing=False):
+def connect(home, editing=False, expected=None):
     path = home / "client_secret.json"
     if not path.exists():
         raise ValueError("Save your Desktop OAuth JSON as .studio/client_secret.json first.")
     wanted = SCOPES + ([EDIT] if editing else [])
     flow = InstalledAppFlow.from_client_secrets_file(str(path), wanted)
     creds = flow.run_local_server(host="127.0.0.1", port=0, timeout_seconds=240,
-                                  authorization_prompt_message="", prompt="consent")
+                                  authorization_prompt_message="", prompt="select_account consent")
     if not creds.has_scopes(wanted) or not creds.refresh_token:
         raise ValueError("Missing permissions")
     info = channel(service(creds))
-    if editing and info["id"] != json.loads((home / "account.json").read_text())["id"]:
+    if editing and info["id"] != expected:
         raise ValueError("Wrong channel")
     payload = dict(token=json.loads(creds.to_json()), id=info["id"],
                    title=info["snippet"]["title"])
-    temp = home / "account.tmp"
-    temp.write_text(json.dumps(payload), encoding="utf8")
-    temp.replace(home / "account.json")
+    return payload
 
 
 def upload(home, movie, row, progress):
@@ -52,7 +50,7 @@ def upload(home, movie, row, progress):
                   containsSyntheticMedia=bool(row["synthetic"]))
     if row["publish"]:
         status["publishAt"] = row["publish"]
-    snippet = dict(title=row["title"], description=row["description"], categoryId="27")
+    snippet = dict(title=row["title"], description=row["description"], categoryId=row.get("category","27"))
     request = api.videos().insert(part="snippet,status", notifySubscribers=False,
         body=dict(snippet=snippet, status=status),
         media_body=MediaFileUpload(str(movie), mimetype="video/mp4",

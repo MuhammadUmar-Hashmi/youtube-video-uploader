@@ -20,9 +20,19 @@ def render(folder, progress, test=False):
         ("Verifying", ["ffmpeg", "-v", "error", "-xerror", "-i", "renders/new.mp4",
                        "-map", "0:v:0", "-map", "0:a:0", "-f", "null", "-"])
     ]
+    if (folder/"audio.json").exists():
+        import soundtrack
+        for name in ("voice","music","effects"):
+            if not (folder/(name+".wav")).exists():
+                raise ValueError("Missing "+name+" track.")
+        steps[:2]=[("Aligning recorded narration",[sys.executable, PACK/"scripts/words.py",".","--audio","voice.wav"])]
+        steps=[(label,None if label=="Mixing sound" else args) for label,args in steps]
     with (folder / "render.log").open("w", encoding="utf8") as log:
         for label, args in steps:
             progress(label)
+            if args is None:
+                soundtrack.mix(folder)
+                continue
             result = subprocess.run(args, cwd=folder, stdout=subprocess.PIPE,
                                     stderr=subprocess.STDOUT, encoding="utf8", errors="replace")
             log.write(result.stdout)

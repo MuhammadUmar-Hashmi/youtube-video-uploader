@@ -34,3 +34,12 @@ dialog{width:min(450px,95%)}dialog::backdrop{background:#06070bc9}
 #toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:10;max-width:90%}
 @media(max-width:950px){main{display:block}aside{min-height:0;border:0;padding:0}nav{display:flex;overflow:auto}nav button{min-width:175px}}
 @media(max-width:640px){.grid{display:block}.screen{max-width:270px;margin:auto}.actions{margin-bottom:18px}}
+
+#switch{width:auto;max-width:250px;margin:0}
+aside label,details{margin-top:16px}
+details{padding:12px;background:#1b1e26;border-radius:12px;margin-bottom:16px}
+summary{cursor:pointer;font-weight:600;color:var(--lime)}
+audio{width:100%}
+#tracks input{max-width:100%}
+#calendar{padding-left:18px;color:#ccd2dc}
+.grid>div{min-width:0}
